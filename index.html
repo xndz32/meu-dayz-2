@@ -509,4 +509,273 @@ function updateZombies() {
                     notify("VOCÊ ESTÁ SANGRANDO!");
                 }
 
-                if(player.hp <= 0) gameOver(
+                if(player.hp <= 0) gameOver();
+            }
+            if(dist > detectionRange * 1.5) z.state = 'idle'; 
+        }
+    }
+}
+
+function shoot() {
+    player.weapon.clip--;
+    player.weapon.cd = player.weapon.stats.rate;
+    
+    // Barulho atrai zumbis próximos (ignora stealth)
+    zombies.forEach(z => {
+        if(Math.hypot(player.x-z.x, player.y-z.y) < 500) z.state = 'chase';
+    });
+
+    for(let i=0; i < player.weapon.stats.count; i++) {
+        let spread = (Math.random()-0.5) * player.weapon.stats.spread;
+        bullets.push({ 
+            x: player.x, y: player.y, 
+            angle: player.angle + spread, 
+            dmg: player.weapon.stats.damage,
+            range: player.weapon.stats.range,
+            dist: 0
+        });
+    }
+    
+    camX += Math.cos(player.angle)*3;
+    camY += Math.sin(player.angle)*3;
+}
+
+function pickUp(id) {
+    if(id === 'ammo') { player.ammoReserve += 20; notify("Munição +20"); return true; }
+    if(player.inventory.length < player.maxSlots) {
+        player.inventory.push(id);
+        notify("Pegou: " + ITEMS[id].name);
+        return true;
+    } else { notify("Mochila Cheia!"); return false; }
+}
+
+function toggleInventory() {
+    inventoryOpen = !inventoryOpen;
+    const invScreen = document.getElementById('inventory-screen');
+    const invGrid = document.getElementById('inv-grid');
+    
+    if(inventoryOpen) {
+        gameState = 'INVENTORY';
+        invScreen.style.display = 'flex';
+        invGrid.innerHTML = '';
+        
+        player.inventory.forEach((itemId, index) => {
+            let item = ITEMS[itemId];
+            let div = document.createElement('div');
+            div.className = 'inv-slot';
+            div.innerHTML = `<div style="font-size:24px">${item.symbol}</div><div>${item.name}</div>`;
+            div.onclick = () => useItem(index);
+            invGrid.appendChild(div);
+        });
+    } else {
+        gameState = 'PLAY';
+        invScreen.style.display = 'none';
+    }
+}
+
+function useItem(index) {
+    let id = player.inventory[index];
+    let item = ITEMS[id];
+    let consumed = false;
+
+    if(item.type === 'use') {
+        if(player.hp < 100 || (item.stopBleed && player.bleeding)) {
+            player.hp = Math.min(100, player.hp + item.heal);
+            if(item.stopBleed) player.bleeding = false;
+            consumed = true;
+            notify("Usou " + item.name);
+        } else notify("Não precisa usar");
+    } 
+    else if (item.type === 'equip') {
+        player.armor = item.armor;
+        consumed = true;
+        notify("Equipou Colete");
+    }
+    else if (item.type === 'weapon') {
+        let oldWeaponId = player.weapon ? Object.keys(ITEMS).find(k => ITEMS[k].wpnId === Object.keys(WEAPONS).find(key => WEAPONS[key].name === player.weapon.stats.name)) : null;
+        player.weapon = { stats: WEAPONS[item.wpnId], clip: WEAPONS[item.wpnId].clip, cd: 0, reloading: 0 };
+        notify("Equipou " + item.name);
+        player.inventory.splice(index, 1);
+        if(oldWeaponId) player.inventory.push(oldWeaponId);
+        toggleInventory(); toggleInventory();
+        return;
+    }
+
+    if(consumed) {
+        player.inventory.splice(index, 1);
+        toggleInventory(); toggleInventory();
+    }
+}
+
+// --- UTILS ---
+function isSolid(x, y) {
+    let tx = Math.floor(x / TILE_SIZE);
+    let ty = Math.floor(y / TILE_SIZE);
+    if(tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H) return true;
+    let t = map[ty][tx];
+    // Agora DOOR_CLOSED também é sólido
+    return t === TILES.WALL || t === TILES.TREE || t === TILES.DOOR_CLOSED;
+}
+
+function blood(x, y, count) {
+    for(let i=0; i<count; i++) particles.push({x, y, vx:(Math.random()-0.5)*4, vy:(Math.random()-0.5)*4, life:15, c:'#8a0707'});
+}
+
+function notify(msg) {
+    const el = document.getElementById('loot-msg');
+    el.innerText = msg; el.style.opacity = 1;
+    setTimeout(()=>el.style.opacity=0, 1500);
+}
+
+function gameOver() {
+    gameState = 'DEAD';
+    alert("VOCÊ MORREU! Recarregue a página.");
+    location.reload();
+}
+
+function toggleFullScreen() { if (!document.fullscreenElement) document.documentElement.requestFullscreen(); }
+
+function updateUI() {
+    document.getElementById('hp-bar').style.width = Math.max(0, player.hp) + "%";
+    document.getElementById('armor-bar').style.width = (player.armor/player.maxArmor)*100 + "%";
+    document.getElementById('bleed-icon').style.display = player.bleeding ? 'block' : 'none';
+    
+    if(player.weapon) {
+        document.getElementById('weapon-name').innerText = player.weapon.stats.name;
+        let txt = player.weapon.reloading > 0 ? "RECARR..." : player.weapon.clip;
+        document.getElementById('ammo-display').innerText = `${txt} / ${player.ammoReserve}`;
+    } else {
+        document.getElementById('weapon-name').innerText = "MÃOS NUAS";
+        document.getElementById('ammo-display').innerText = "--";
+    }
+}
+
+// --- RENDER ---
+function draw() {
+    if(gameState === 'MENU') return;
+
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(0, 0, canvas.width/dpr, canvas.height/dpr);
+    
+    ctx.save();
+    ctx.translate(-Math.floor(camX), -Math.floor(camY));
+
+    let startCol = Math.floor(camX/TILE_SIZE);
+    let endCol = startCol + (canvas.width/dpr/TILE_SIZE) + 2;
+    let startRow = Math.floor(camY/TILE_SIZE);
+    let endRow = startRow + (canvas.height/dpr/TILE_SIZE) + 2;
+
+    for(let y=startRow; y<=endRow; y++) {
+        for(let x=startCol; x<=endCol; x++) {
+            if(y>=0 && y<MAP_H && x>=0 && x<MAP_W) {
+                let t = map[y][x];
+                if(t === TILES.GRASS) ctx.fillStyle = '#1b2615';
+                else if(t === TILES.FLOOR) ctx.fillStyle = '#3e3e3e';
+                else if(t === TILES.WALL) ctx.fillStyle = '#111';
+                else if(t === TILES.TREE) ctx.fillStyle = '#0f190b';
+                else if(t === TILES.DOOR_CLOSED) ctx.fillStyle = '#5d4037'; // Porta Fechada
+                else if(t === TILES.DOOR_OPEN) ctx.fillStyle = '#4e342e'; // Porta Aberta (mais escuro)
+                
+                ctx.fillRect(x*TILE_SIZE, y*TILE_SIZE, TILE_SIZE+1, TILE_SIZE+1);
+                
+                // Desenhar detalhe da porta
+                if(t === TILES.DOOR_CLOSED) {
+                    ctx.fillStyle = '#3e2723';
+                    ctx.fillRect(x*TILE_SIZE+5, y*TILE_SIZE+5, TILE_SIZE-10, TILE_SIZE-10);
+                }
+            }
+        }
+    }
+
+    for(let l of loots) {
+        ctx.fillStyle = l.data.color;
+        ctx.beginPath(); ctx.arc(l.x, l.y, 6, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = "white"; ctx.font = "10px Arial"; ctx.textAlign="center";
+        ctx.fillText(l.data.symbol, l.x, l.y + 4);
+    }
+
+    for(let z of zombies) {
+        ctx.fillStyle = z.state === 'chase' ? '#8a1c1c' : '#3e4a32';
+        ctx.beginPath(); ctx.arc(z.x, z.y, 14, 0, Math.PI*2); ctx.fill();
+    }
+
+    ctx.fillStyle = '#fff000';
+    for(let b of bullets) {
+        ctx.beginPath(); ctx.arc(b.x, b.y, 3, 0, Math.PI*2); ctx.fill();
+    }
+
+    // Player
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.rotate(player.angle);
+    ctx.fillStyle = player.crouch ? '#2e4020' : '#4a6b36'; // Escurece se agachado
+    ctx.beginPath(); ctx.arc(0, 0, player.crouch ? 11 : 14, 0, Math.PI*2); ctx.fill(); // Menor se agachado
+    if(player.weapon) {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(10, -2, 15, 5);
+    }
+    ctx.restore();
+    
+    // Sangue
+    for(let i=particles.length-1; i>=0; i--){
+        let p = particles[i];
+        p.x+=p.vx; p.y+=p.vy; p.life--;
+        ctx.fillStyle = p.c; ctx.fillRect(p.x, p.y, 3, 3);
+        if(p.life<=0) particles.splice(i,1);
+    }
+
+    ctx.restore();
+
+    // Vignette
+    let grad = ctx.createRadialGradient(
+        canvas.width/2/dpr, canvas.height/2/dpr, 200,
+        canvas.width/2/dpr, canvas.height/2/dpr, canvas.width/dpr
+    );
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.8)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0,0,canvas.width/dpr, canvas.height/dpr);
+}
+
+// --- INPUTS ---
+function setupTouch(elem, key) {
+    elem.addEventListener('touchstart', (e) => { e.preventDefault(); keys[key] = true; });
+    elem.addEventListener('touchend', (e) => { e.preventDefault(); keys[key] = false; });
+}
+document.querySelectorAll('.d-btn').forEach(b => {
+    if(b.id !== 'btn-crouch') setupTouch(b, b.dataset.key);
+});
+setupTouch(document.getElementById('btn-shoot'), 'shoot');
+
+document.getElementById('btn-reload').addEventListener('touchstart', (e) => { e.preventDefault(); if(player.weapon) player.weapon.reloading = player.weapon.stats.reload; });
+document.getElementById('btn-inv').addEventListener('touchstart', (e) => { e.preventDefault(); toggleInventory(); });
+
+// Botão Stealth Toggle
+const btnCrouch = document.getElementById('btn-crouch');
+btnCrouch.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    player.crouch = !player.crouch;
+    updateCrouchUI();
+});
+
+function updateCrouchUI() {
+    if(player.crouch) btnCrouch.classList.add('active');
+    else btnCrouch.classList.remove('active');
+}
+
+window.addEventListener('keydown', e => {
+    keys[e.key.toLowerCase()] = true;
+    if(e.key.toLowerCase() === 'r' && player.weapon) player.weapon.reloading = player.weapon.stats.reload;
+    if(e.key.toLowerCase() === 'i') toggleInventory();
+    if(e.key.toLowerCase() === 'c') { player.crouch = !player.crouch; updateCrouchUI(); } // C para agachar no PC
+});
+window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+function loop() {
+    requestAnimationFrame(loop);
+    update();
+    draw();
+}
+</script>
+</body>
+</html>
