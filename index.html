@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>DayZ 2D: Pocket Survival (Stealth Update)</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@700&display=swap');
+
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Roboto Condensed', sans-serif; user-select: none; touch-action: none; }
+        canvas { display: block; }
+
+        /* --- UI GERAL --- */
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
+        
+        /* STATUS */
+        .status-panel { position: absolute; top: 15px; left: 15px; width: 200px; }
+        .bar-wrap { background: rgba(0,0,0,0.6); border: 1px solid #444; height: 12px; margin-bottom: 5px; position: relative; }
+        .bar-fill { height: 100%; transition: width 0.2s; }
+        #hp-bar { background: #b71c1c; width: 100%; }
+        #armor-bar { background: #0d47a1; width: 0%; }
+        .bar-label { position: absolute; right: -30px; top: -2px; font-size: 10px; color: #ccc; }
+        
+        /* Sangramento Icone */
+        #bleed-icon { 
+            display: none; color: #ff0000; font-size: 20px; position: absolute; 
+            top: 45px; left: 0; animation: pulse 1s infinite; text-shadow: 0 0 5px red;
+        }
+        @keyframes pulse { 0% { opacity: 0.5; } 50% { opacity: 1; transform: scale(1.2); } 100% { opacity: 0.5; } }
+
+        /* ARMA */
+        .weapon-panel { position: absolute; top: 15px; right: 15px; text-align: right; text-shadow: 1px 1px 0 #000; }
+        #ammo-display { font-size: 28px; color: #fff8e1; }
+        #weapon-name { font-size: 14px; color: #90a4ae; text-transform: uppercase; letter-spacing: 1px; }
+
+        /* NOTIFICAÇÕES */
+        .loot-notification {
+            position: absolute; top: 20%; left: 50%; transform: translate(-50%, 0);
+            background: rgba(0,0,0,0.7); padding: 5px 15px; border-left: 3px solid #81c784;
+            color: #fff; font-size: 16px; opacity: 0; transition: opacity 0.3s;
+        }
+
+        /* --- INVENTÁRIO (DayZ Style) --- */
+        #inventory-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); display: none; pointer-events: auto;
+            flex-direction: column; align-items: center; justify-content: center;
+            z-index: 10;
+        }
+        .inv-header { color: white; font-size: 24px; margin-bottom: 20px; border-bottom: 2px solid #b71c1c; padding-bottom: 5px; width: 80%; }
+        .inv-grid { 
+            display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; 
+            width: 80%; max-width: 400px;
+        }
+        .inv-slot {
+            aspect-ratio: 1; background: rgba(255,255,255,0.1); border: 1px solid #444;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            color: #ccc; font-size: 12px; cursor: pointer; position: relative;
+        }
+        .inv-slot.active { border-color: #ffd700; background: rgba(255,215,0,0.1); }
+        .inv-slot:active { transform: scale(0.95); background: rgba(255,255,255,0.2); }
+        .inv-close { margin-top: 20px; padding: 10px 30px; background: #b71c1c; color: white; border: none; font-family: inherit; font-size: 18px; cursor: pointer; }
+
+        /* --- MENU PRINCIPAL --- */
+        #main-menu {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: #1a1a1a;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 20;
+        }
+        
+        .logo { font-size: 60px; color: white; font-weight: bold; letter-spacing: 5px; margin-bottom: 10px; text-shadow: 0 0 10px rgba(183, 28, 28, 0.8); }
+        .subtitle { color: #b71c1c; font-size: 18px; letter-spacing: 2px; margin-bottom: 50px; text-transform: uppercase; }
+        .menu-btn {
+            background: rgba(0,0,0,0.6); border: 1px solid #555; border-left: 4px solid #b71c1c;
+            color: white; padding: 15px 40px; font-size: 20px; margin: 10px; cursor: pointer;
+            width: 200px; text-align: left; transition: 0.2s; font-family: 'Roboto Condensed', sans-serif;
+        }
+        .menu-btn:hover { background: #b71c1c; color: black; border-left-color: white; }
+
+        /* --- CONTROLES --- */
+        .touch-controls { position: absolute; bottom: 0; width: 100%; height: 180px; pointer-events: auto; padding: 20px; box-sizing: border-box; }
+        
+        /* D-Pad com botão central Stealth */
+        .joystick-area { position: absolute; bottom: 30px; left: 30px; width: 120px; height: 120px; background: rgba(255,255,255,0.05); border-radius: 50%; }
+        .d-btn { position: absolute; width: 40px; height: 40px; border-radius: 10px; background: rgba(0,0,0,0.4); border: 1px solid #444; }
+        .d-btn:active { background: #b71c1c; }
+        
+        .d-up { top: 0; left: 40px; } 
+        .d-down { bottom: 0; left: 40px; }
+        .d-left { top: 40px; left: 0; } 
+        .d-right { top: 40px; right: 0; }
+        
+        /* Botão Stealth no meio */
+        .d-center { 
+            top: 40px; left: 40px; background: rgba(255, 255, 255, 0.1); 
+            border: 1px solid #666; font-size: 10px; display: flex; align-items: center; justify-content: center; color: #aaa;
+        }
+        .d-center.active { background: #4caf50; color: white; border-color: #81c784; box-shadow: 0 0 10px #4caf50; }
+
+        /* Actions */
+        .action-area { position: absolute; bottom: 30px; right: 30px; width: 160px; height: 160px; }
+        .act-btn { 
+            position: absolute; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+            color: white; font-weight: bold; font-size: 14px; box-shadow: 0 4px 6px rgba(0,0,0,0.5); border: 2px solid rgba(255,255,255,0.1);
+        }
+        .act-btn:active { transform: scale(0.95); opacity: 0.8; }
+
+        #btn-shoot { width: 75px; height: 75px; background: #b71c1c; bottom: 0; right: 0; }
+        #btn-reload { width: 50px; height: 50px; background: #f9a825; top: 10px; right: 0; color: black; }
+        #btn-inv { width: 50px; height: 50px; background: #455a64; bottom: 0; right: 90px; font-size: 10px; flex-direction: column;}
+        #btn-inv span { font-size: 18px; margin-bottom: -2px; }
+    </style>
+</head>
+<body>
+
+<div id="main-menu">
+    <div class="logo">DAYZ 2D</div>
+    <div class="subtitle">Stealth & Blood Update</div>
+    <button class="menu-btn" onclick="startGame()">JOGAR</button>
+    <button class="menu-btn" onclick="toggleFullScreen()">TELA CHEIA</button>
+</div>
+
+<div id="inventory-screen">
+    <div class="inv-header">MOCHILA</div>
+    <div class="inv-grid" id="inv-grid"></div>
+    <button class="inv-close" onclick="toggleInventory()">FECHAR</button>
+</div>
+
+<div id="ui-layer">
+    <div class="status-panel">
+        <div class="bar-wrap"><div id="hp-bar" class="bar-fill"></div><span class="bar-label">VIDA</span></div>
+        <div class="bar-wrap"><div id="armor-bar" class="bar-fill"></div><span class="bar-label">COLETE</span></div>
+        <div id="bleed-icon">🩸 SANGRANDO!</div>
+    </div>
+    
+    <div class="weapon-panel">
+        <div id="weapon-name">MÃOS NUAS</div>
+        <div id="ammo-display">--</div>
+    </div>
+
+    <div id="loot-msg" class="loot-notification"></div>
+
+    <div class="touch-controls">
+        <div class="joystick-area">
+            <div class="d-btn d-up" data-key="w"></div>
+            <div class="d-btn d-down" data-key="s"></div>
+            <div class="d-btn d-left" data-key="a"></div>
+            <div class="d-btn d-right" data-key="d"></div>
+            <div id="btn-crouch" class="d-btn d-center">🤫</div>
+        </div>
+        <div class="action-area">
+            <div id="btn-reload" class="act-btn">R</div>
+            <div id="btn-inv" class="act-btn"><span>🎒</span>INV</div>
+            <div id="btn-shoot" class="act-btn">FIRE</div>
+        </div>
+    </div>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+// --- SISTEMA DE ÁUDIO ---
+class AudioSys {
+    constructor() { this.ctx = null; this.gainNode = null; }
+    init() {
+        if(this.ctx) return;
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        this.ctx = new AudioContext();
+        // Vento Simples
+        const bufferSize = this.ctx.sampleRate * 2; 
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+        
+        let noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+        noise.loop = true;
+        let filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 400;
+        this.gainNode = this.ctx.createGain();
+        this.gainNode.gain.value = 0.1;
+        
+        noise.connect(filter); filter.connect(this.gainNode); this.gainNode.connect(this.ctx.destination);
+        noise.start(0);
+    }
+}
+const audioSys = new AudioSys();
+
+// --- CONFIGURAÇÃO ---
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const dpr = window.devicePixelRatio || 1;
+
+function resize() {
+    canvas.width = window.innerWidth * dpr;
+    canvas.height = window.innerHeight * dpr;
+    ctx.scale(dpr, dpr);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// --- CONSTANTES ---
+const TILE_SIZE = 40;
+const MAP_W = 80; // Mapa maior
+const MAP_H = 80;
+
+const TILES = { GRASS: 0, FLOOR: 1, WALL: 2, TREE: 3, DOOR_CLOSED: 4, DOOR_OPEN: 5 };
+
+const ITEMS = {
+    'bandage': { name: 'Bandagem', color: '#fff', type: 'use', heal: 30, stopBleed: true, symbol: '+' },
+    'canned': { name: 'Feijão', color: '#795548', type: 'use', heal: 15, symbol: '🥫' },
+    'ammo': { name: 'Munição', color: '#ffeb3b', type: 'ammo', amount: 15, symbol: '▮' },
+    'vest': { name: 'Colete Kevlar', color: '#1565c0', type: 'equip', armor: 50, symbol: '🛡️' },
+    'glock': { name: 'Glock 17', color: '#90a4ae', type: 'weapon', symbol: '🔫', wpnId: 'glock' },
+    'ak47': { name: 'AK-47', color: '#8d6e63', type: 'weapon', symbol: '︻' , wpnId: 'ak47'},
+    'shotgun': { name: 'M3 Shotgun', color: '#5d4037', type: 'weapon', symbol: '══', wpnId: 'shotgun' },
+    'mosin': { name: 'Mosin Sniper', color: '#3e2723', type: 'weapon', symbol: '╾─', wpnId: 'mosin' }
+};
+
+const WEAPONS = {
+    glock: { name: "Glock 17", damage: 20, rate: 15, clip: 12, maxClip: 12, reload: 60, spread: 0.1, count: 1, range: 400 },
+    ak47: { name: "AK-47", damage: 35, rate: 7, clip: 30, maxClip: 30, reload: 90, spread: 0.15, count: 1, range: 600 },
+    shotgun: { name: "M3 Shotgun", damage: 18, rate: 45, clip: 6, maxClip: 6, reload: 100, spread: 0.3, count: 6, range: 250 },
+    mosin: { name: "Mosin Nagant", damage: 95, rate: 70, clip: 5, maxClip: 5, reload: 120, spread: 0.02, count: 1, range: 800 }
+};
+
+// --- ESTADO ---
+let gameState = 'MENU';
+let map = [];
+let keys = {};
+let camX = 0, camY = 0;
+let bullets = [];
+let particles = [];
+let loots = [];
+let zombies = [];
+let inventoryOpen = false;
+
+const player = {
+    x: 0, y: 0,
+    hp: 100, maxHp: 100,
+    armor: 0, maxArmor: 50,
+    speed: 4,
+    angle: 0,
+    inventory: [],
+    maxSlots: 8,
+    weapon: null,
+    ammoReserve: 0,
+    crouch: false,
+    bleeding: false,
+    bleedTimer: 0
+};
+
+// --- GAME LOGIC ---
+
+function startGame() {
+    audioSys.init();
+    document.getElementById('main-menu').style.display = 'none';
+    document.getElementById('ui-layer').style.display = 'block';
+    
+    initLevel();
+    player.hp = 100;
+    player.bleeding = false;
+    player.inventory = ['bandage', 'canned'];
+    player.weapon = null;
+    player.ammoReserve = 0;
+    player.crouch = false;
+    updateCrouchUI();
+    
+    gameState = 'PLAY';
+    loop();
+}
+
+function initLevel() {
+    // Mapa base
+    for(let y=0; y<MAP_H; y++) {
+        map[y] = [];
+        for(let x=0; x<MAP_W; x++) map[y][x] = Math.random() > 0.96 ? TILES.TREE : TILES.GRASS;
+    }
+
+    // Mais construções
+    for(let i=0; i<35; i++) createBuilding();
+
+    // Spawn Player
+    let safe = false;
+    while(!safe) {
+        let px = Math.floor(Math.random()*MAP_W);
+        let py = Math.floor(Math.random()*MAP_H);
+        if(map[py][px] === TILES.GRASS) {
+            player.x = px * TILE_SIZE + TILE_SIZE/2;
+            player.y = py * TILE_SIZE + TILE_SIZE/2;
+            safe = true;
+        }
+    }
+
+    // Zumbis espalhados
+    zombies = [];
+    for(let i=0; i<80; i++) spawnZombie();
+}
+
+function createBuilding() {
+    let w = 5 + Math.floor(Math.random()*6);
+    let h = 5 + Math.floor(Math.random()*6);
+    let x = 2 + Math.floor(Math.random()*(MAP_W - w - 4));
+    let y = 2 + Math.floor(Math.random()*(MAP_H - h - 4));
+
+    // Determinar onde vai ser a porta (1=topo, 2=dir, 3=baixo, 4=esq)
+    let doorSide = Math.floor(Math.random() * 4) + 1;
+    let doorPos = 0;
+
+    if(doorSide === 1 || doorSide === 3) doorPos = Math.floor(Math.random() * (w-2)) + 1;
+    else doorPos = Math.floor(Math.random() * (h-2)) + 1;
+
+    for(let ry=y; ry<y+h; ry++) {
+        for(let rx=x; rx<x+w; rx++) {
+            let isBorder = (ry===y || ry===y+h-1 || rx===x || rx===x+w-1);
+            
+            if(isBorder) {
+                // Checar se é posição da porta
+                let isDoor = false;
+                if(doorSide === 1 && ry === y && rx === x + doorPos) isDoor = true;
+                if(doorSide === 3 && ry === y+h-1 && rx === x + doorPos) isDoor = true;
+                if(doorSide === 2 && rx === x+w-1 && ry === y + doorPos) isDoor = true;
+                if(doorSide === 4 && rx === x && ry === y + doorPos) isDoor = true;
+
+                if(isDoor) map[ry][rx] = TILES.DOOR_CLOSED;
+                else map[ry][rx] = TILES.WALL;
+            } else {
+                map[ry][rx] = TILES.FLOOR;
+                // Chance de loot maior dentro das casas
+                if(Math.random() < 0.15) spawnLoot(rx * TILE_SIZE + 20, ry * TILE_SIZE + 20);
+            }
+        }
+    }
+}
+
+function spawnLoot(x, y, specificType = null) {
+    let type = specificType;
+    if(!type) {
+        const r = Math.random();
+        // Raridade Ajustada (Mais armas!)
+        if(r < 0.35) type = 'ammo';
+        else if(r < 0.55) type = 'canned';
+        else if(r < 0.70) type = 'bandage';
+        else if(r < 0.80) type = 'glock';     // 10%
+        else if(r < 0.88) type = 'shotgun';   // 8%
+        else if(r < 0.95) type = 'ak47';      // 7%
+        else type = 'vest';
+    }
+    loots.push({ x, y, id: type, data: ITEMS[type] });
+}
+
+function spawnZombie() {
+    let x, y, valid = false;
+    while(!valid) {
+        x = Math.random() * MAP_W * TILE_SIZE;
+        y = Math.random() * MAP_H * TILE_SIZE;
+        if(Math.hypot(x-player.x, y-player.y) > 400 && !isSolid(x,y)) valid = true;
+    }
+    zombies.push({ x, y, hp: 60, speed: 1.5 + Math.random(), state: 'idle', timer: 0, angle: 0 });
+}
+
+function update() {
+    if(gameState !== 'PLAY') return;
+
+    // --- SANGRAMENTO ---
+    if(player.bleeding) {
+        player.bleedTimer++;
+        if(player.bleedTimer > 60) { // Dano a cada segundo (aprox)
+            player.hp -= 1;
+            player.bleedTimer = 0;
+            blood(player.x, player.y, 1); // Pingo de sangue
+            if(player.hp <= 0) gameOver();
+        }
+    }
+
+    // --- MOVIMENTO & STEALTH ---
+    let currentSpeed = player.crouch ? player.speed * 0.5 : player.speed;
+    
+    let dx = 0, dy = 0;
+    if(keys['w']) dy = -1;
+    if(keys['s']) dy = 1;
+    if(keys['a']) dx = -1;
+    if(keys['d']) dx = 1;
+
+    if(dx!==0 || dy!==0) {
+        let angleMove = Math.atan2(dy, dx);
+        let nx = player.x + Math.cos(angleMove) * currentSpeed;
+        let ny = player.y + Math.sin(angleMove) * currentSpeed;
+        
+        // Colisão com Portas (Abre automaticamente)
+        checkDoorCollision(nx, player.y);
+        checkDoorCollision(player.x, ny);
+
+        if(!isSolid(nx, player.y)) player.x = nx;
+        if(!isSolid(player.x, ny)) player.y = ny;
+        
+        if(!keys['shoot']) player.angle = angleMove;
+    }
+
+    // Câmera
+    camX += (player.x - window.innerWidth/2/dpr - camX) * 0.1;
+    camY += (player.y - window.innerHeight/2/dpr - camY) * 0.1;
+
+    // Lógica da Arma (igual anterior)
+    if(player.weapon) {
+        if(player.weapon.cd > 0) player.weapon.cd--;
+        if(player.weapon.reloading > 0) {
+            player.weapon.reloading--;
+            if(player.weapon.reloading <= 0) { 
+                let need = player.weapon.stats.maxClip - player.weapon.clip;
+                let take = Math.min(need, player.ammoReserve);
+                player.weapon.clip += take;
+                player.ammoReserve -= take;
+                notify("ARMA CARREGADA");
+            }
+        }
+        if(keys['shoot'] && player.weapon.cd === 0 && player.weapon.reloading === 0) {
+            if(player.weapon.clip > 0) shoot();
+            else { notify("SEM MUNIÇÃO (R)"); keys['shoot'] = false; }
+        }
+    }
+
+    updateBullets();
+    updateZombies();
+
+    // Loot Pickup
+    for(let i=loots.length-1; i>=0; i--) {
+        let l = loots[i];
+        if(Math.hypot(player.x-l.x, player.y-l.y) < 25) {
+            if(pickUp(l.id)) loots.splice(i, 1);
+        }
+    }
+    
+    updateUI();
+}
+
+function checkDoorCollision(x, y) {
+    let tx = Math.floor(x / TILE_SIZE);
+    let ty = Math.floor(y / TILE_SIZE);
+    if(map[ty] && map[ty][tx] === TILES.DOOR_CLOSED) {
+        map[ty][tx] = TILES.DOOR_OPEN; // Abre a porta
+    }
+}
+
+function updateBullets() {
+    for(let i=bullets.length-1; i>=0; i--) {
+        let b = bullets[i];
+        b.x += Math.cos(b.angle) * 20;
+        b.y += Math.sin(b.angle) * 20;
+        b.dist += 20;
+        
+        let hit = false;
+        if(isSolid(b.x, b.y) || b.dist > b.range) hit = true;
+        
+        for(let z of zombies) {
+            if(Math.hypot(b.x-z.x, b.y-z.y) < 20) {
+                z.hp -= b.dmg;
+                z.state = 'chase';
+                blood(z.x, z.y, 4);
+                hit = true;
+                if(z.hp <= 0) {
+                    if(Math.random()<0.3) spawnLoot(z.x, z.y); 
+                    z.dead = true;
+                }
+                break;
+            }
+        }
+        if(hit) bullets.splice(i,1);
+    }
+    zombies = zombies.filter(z => !z.dead);
+}
+
+function updateZombies() {
+    // Raio de Detecção: Stealth = 120, Normal = 350
+    let detectionRange = player.crouch ? 120 : 350;
+
+    for(let z of zombies) {
+        let dist = Math.hypot(player.x-z.x, player.y-z.y);
+        
+        if(z.state === 'idle') {
+            if(dist < detectionRange) z.state = 'chase'; 
+            z.timer--;
+            if(z.timer <= 0) { z.angle = Math.random()*6.28; z.timer = 60 + Math.random()*60; }
+            let nx = z.x + Math.cos(z.angle)*0.5;
+            let ny = z.y + Math.sin(z.angle)*0.5;
+            if(!isSolid(nx, ny)) { z.x=nx; z.y=ny; } else z.angle += Math.PI;
+        } else {
+            let ang = Math.atan2(player.y-z.y, player.x-z.x);
+            let nx = z.x + Math.cos(ang)*z.speed;
+            let ny = z.y + Math.sin(ang)*z.speed;
+            
+            // Zumbis quebram portas
+            checkDoorCollision(nx, z.y); 
+            checkDoorCollision(z.x, ny);
+
+            if(!isSolid(nx, z.y)) z.x = nx;
+            if(!isSolid(z.x, ny)) z.y = ny;
+            
+            if(dist < 25) { 
+                let dmg = 0.5;
+                if(player.armor > 0) { player.armor -= dmg; dmg = 0.1; }
+                player.hp -= dmg;
+                
+                // Chance de Sangramento (1%) por tick de dano
+                if(Math.random() < 0.01 && !player.bleeding) {
+                    player.bleeding = true;
+                    notify("VOCÊ ESTÁ SANGRANDO!");
+                }
+
+                if(player.hp <= 0) gameOver(
